@@ -1,0 +1,13 @@
+API키.md
+.env
+*.key
+runs/tiles/
+runs/fix_map.html
+figma/plugin/code.js
+runs/hotspot_check.html
+prompts/원문/
+spec/원문/
+runs/
+[[]코랩세션리포트] 트랙A_UI-UX시안.md
+figma/plugin/
+scripts/
