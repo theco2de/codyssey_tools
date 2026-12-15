@@ -1,0 +1,639 @@
+[
+  {
+    "id": "mumumCourse01",
+    "name": "머뭄 코스 추천 접수",
+    "nodes": [
+      {
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "mumum",
+          "responseMode": "responseNode",
+          "options": {}
+        },
+        "name": "웹훅(요청 접수)",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.3,
+        "position": [
+          0,
+          300
+        ],
+        "webhookId": "mumum-course-request"
+      },
+      {
+        "parameters": {
+          "formTitle": "머뭄 · 여행 코스 추천 받기",
+          "formDescription": "조건을 입력하면 코스 3안을 추천해 드려요. (결과까지 5~25초)",
+          "path": "mumum-form",
+          "formFields": {
+            "values": [
+              {
+                "fieldLabel": "지역",
+                "fieldType": "text",
+                "requiredField": true
+              },
+              {
+                "fieldLabel": "출발일",
+                "fieldType": "date",
+                "requiredField": true
+              },
+              {
+                "fieldLabel": "도착일",
+                "fieldType": "date",
+                "requiredField": true
+              },
+              {
+                "fieldLabel": "성인",
+                "fieldType": "number",
+                "requiredField": true,
+                "placeholder": "2"
+              },
+              {
+                "fieldLabel": "아이",
+                "fieldType": "number",
+                "requiredField": false
+              },
+              {
+                "fieldLabel": "취향",
+                "fieldType": "checkbox",
+                "requiredField": false,
+                "fieldOptions": {
+                  "values": [
+                    {
+                      "option": "자연"
+                    },
+                    {
+                      "option": "문화"
+                    },
+                    {
+                      "option": "먹고 마시기"
+                    },
+                    {
+                      "option": "활동"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldLabel": "좋아하는 음식",
+                "fieldType": "text",
+                "requiredField": false
+              },
+              {
+                "fieldLabel": "못 먹는 음식",
+                "fieldType": "text",
+                "requiredField": false
+              },
+              {
+                "fieldLabel": "숙소",
+                "fieldType": "checkbox",
+                "requiredField": false,
+                "fieldOptions": {
+                  "values": [
+                    {
+                      "option": "한옥"
+                    },
+                    {
+                      "option": "호텔"
+                    },
+                    {
+                      "option": "펜션"
+                    },
+                    {
+                      "option": "게스트하우스"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldLabel": "예산(1인 총액, 원)",
+                "fieldType": "number",
+                "requiredField": false
+              },
+              {
+                "fieldLabel": "자유 요청",
+                "fieldType": "textarea",
+                "requiredField": false
+              }
+            ]
+          },
+          "responseMode": "responseNode",
+          "options": {
+            "buttonLabel": "코스 추천 받기",
+            "appendAttribution": false
+          }
+        },
+        "name": "폼(요청 입력)",
+        "type": "n8n-nodes-base.formTrigger",
+        "typeVersion": 2.1,
+        "position": [
+          0,
+          500
+        ],
+        "webhookId": "mumum-form-request"
+      },
+      {
+        "parameters": {
+          "jsCode": "const f = $input.first().json;\nconst list = v => Array.isArray(v) ? v : (v ? String(v).split(/[,，]/).map(x => x.trim()).filter(Boolean) : []);\nreturn [{ json: { body: {\n  source: 'form',\n  request_id: 'F' + Date.now().toString(36),\n  지역: f['지역'], 날짜시작: f['출발일'], 날짜종료: f['도착일'],\n  인원: { 성인: Number(f['성인'] || 0), 아이: Number(f['아이'] || 0) },\n  취향: list(f['취향']), 예산: f['예산(1인 총액, 원)'],\n  숙소: list(f['숙소']),\n  식사: { 좋아하는: list(f['좋아하는 음식']), 못먹는것: list(f['못 먹는 음식']) },\n  자유요청: f['자유 요청'] || '',\n}}}];"
+        },
+        "name": "폼 입력 정리",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          110,
+          500
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const raw = $input.first().json;\nconst b = raw.body || raw;\nconst day = 86400000;\nconst nights = Math.round((new Date(b.날짜종료) - new Date(b.날짜시작)) / day);\nconst meal = b.식사 || {};\nconst avoid = meal.못먹는것 || [];\n// 규칙: 못 먹는 것이 좋아하는 음식보다 우선한다\nconst likes = (meal.좋아하는 || []).filter(x => !avoid.includes(x));\nconst free = (b.자유요청 || '').trim();\nreturn [{ json: {\n  request_id: b.request_id, source: b.source || 'webhook',\n  지역: b.지역, 날짜시작: b.날짜시작, 날짜종료: b.날짜종료,\n  인원: b.인원 || {}, 취향: b.취향 || [], 이동: b.이동, 예산: Number(String(b.예산 == null ? '' : b.예산).replace(/[^0-9]/g, '')) || 0,\n  숙소: b.숙소 || [], 식사: { 좋아하는: likes, 식단: meal.식단 || [], 못먹는것: avoid },\n  자유요청: free, has_free_text: free.length > 0,\n  nights, trip_type: nights === 0 ? 'day' : 'stay',\n}}];"
+        },
+        "name": "전처리",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          300
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "id": "분기A 자유요청 있음?",
+                "leftValue": "={{ $json.has_free_text }}",
+                "rightValue": "",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "name": "분기A 자유요청 있음?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.4,
+        "position": [
+          440,
+          300
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={ \"model\": \"gpt-4.1-mini\", \"response_format\": {\"type\": \"json_object\"}, \"temperature\": 0, \"max_completion_tokens\": 400, \"messages\": [{\"role\": \"system\", \"content\": \"여행 요청 접수 도우미. JSON만 출력. 필드: region(문자열 또는 null), tastes(문자열 배열), avoid_food(문자열 배열), pace(slow|normal), summary(한 문장). 자유 요청문에서만 뽑는다.\"}, {\"role\": \"user\", \"content\": {{ JSON.stringify($json.자유요청) }}}] }",
+          "options": {
+            "timeout": 120000
+          },
+          "url": "https://api.openai.com/v1/chat/completions",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpHeaderAuth"
+        },
+        "name": "AI① 요청문 해석",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          660,
+          200
+        ],
+        "onError": "continueRegularOutput",
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "vi7RJMteIenYyZdP",
+            "name": "Header Auth account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const txtOf = j => (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || (j.content && j.content[0] && j.content[0].text) || (j.message && j.message.content) || '';\nconst jp = t => JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));\nconst base = $('전처리').first().json;\nconst j = $input.first().json;\nlet ai = null;\nconst txt = txtOf(j);\nif (txt) {\n  try { ai = jp(txt); } catch (e) { ai = { error: 'AI① JSON 파싱 실패' }; }\n}\nconst uniq = a => [...new Set(a)];\nreturn [{ json: { ...base,\n  ai_used: !!ai, ai_result: ai,\n  ai_tastes: uniq([...(base.취향), ...((ai && ai.tastes) || [])]),\n  ai_avoid: uniq([...(base.식사.못먹는것), ...((ai && ai.avoid_food) || [])]),\n}}];"
+        },
+        "name": "조건 확정",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          300
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "id": "분기B 당일?",
+                "leftValue": "={{ $json.nights === 0 }}",
+                "rightValue": "",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "name": "분기B 당일?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.4,
+        "position": [
+          1100,
+          300
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const c = $input.first().json;\nconst nd = c.nights + 1;\nconst themes = { A: '그 지역 대표 명소와 유명 맛집 위주의 정석 코스', B: '현지인이 가는 골목·로컬 맛집과 숨은 장소 위주(A와 다른 곳)', C: '걷기 적고 한적한 장소 위주의 느긋한 코스(A·B와 다른 곳)' };\nconst avoid = c.ai_avoid.length ? ' 다음 음식은 메뉴·장소에 절대 넣지 않는다: ' + c.ai_avoid.join(',') + '.' : '';\nconst likes = (c.식사.좋아하는 || []).length ? ' 식당은 가능하면 ' + c.식사.좋아하는.join(',') + ' 종류.' : '';\nconst kids = (c.인원 && c.인원.아이) || 0;\nconst budget = c.예산 ? ' 1인 총예산은 ' + c.예산 + '원이다. 모든 칸의 cost 합(숙소는 1박 비용×박수 포함)이 예산을 넘지 않게 고른다.' : ' 모든 칸에 cost(1인 예상 비용)를 적는다.';\nconst kid = kids > 0 ? ' 아이 ' + kids + '명 동반: 식당은 아이가 먹을 수 있는 메뉴가 있는 곳만 kid_ok=true로 고르고, 활동도 아이와 함께 가기 적합한 곳으로 한다.' : ' kid_ok는 true로 둔다.';\nconst slow = c.ai_result && c.ai_result.pace === 'slow' ? ' 걷기를 줄이는 느린 일정: walk가 높음인 장소는 넣지 않는다.' : '';\nconst cafe = c.ai_tastes.includes('먹고 마시기') ? ' 오후활동 중 1곳은 카페·찻집·빵집·시장 같은 먹고 마시는 곳(kind=카페)으로 한다.' : '';\nconst stop = '{\"slot\":\"오전활동\",\"kind\":\"활동\",\"n\":\"장소명*\",\"info\":\"어떤 곳인지 25자 이내\",\"why\":\"추천 이유 25자 이내\",\"min\":소요분(숫자),\"cost\":1인예상비용(원,숫자,무료면0),\"walk\":\"낮음|보통|높음\",\"cuisine\":\"식사 칸만 음식 종류(한식·중식·양식·카페 등)\",\"kid_ok\":true,\"menu\":\"\",\"tags\":[\"취향단어\"]}';\nconst keys = Array.from({ length: nd }, (_, i) => '\"' + (i + 1) + '일차\":[' + stop + ',...]').join(',');\nconst rule = nd + '일 여행이므로 정확히 ' + nd + '개의 일차 키(1일차~' + nd + '일차)를 채운다. 각 일차는 정확히 4곳, 순서는 오전활동(kind=활동) → 점심(kind=식사) → 오후활동(kind=활동) → 저녁(kind=식사). 식사 칸은 menu에 대표 메뉴 1개를 적는다. 같은 장소를 다시 넣지 않는다. 장소명은 지도에서 검색 가능한 구체적 상호·지명만 쓰고 \\'강릉한식당\\' 같은 일반명사는 금지한다.' + cafe + likes + budget + kid + slow + ' 숙소는 넣지 않는다.';\nconst system = '너는 여행 코스 추천 에이전트 머뭄이다. 코스 1개만 만든다. ' + rule +\n  ' 장소명 끝에 *를 붙인다. 사용자가 고른 취향에 맞으면 tags에 그 취향 단어를 그대로 적는다. 지역에서 실제로 불가능한 취향(예: 내륙의 바다)은 억지로 반영하지 말고 tags에 넣지 않는다. 영업시간·휴무·가격은 쓰지 않는다.' + avoid +\n  ' JSON만 출력. 형식: {\"name\":\"코스 이름\",' + keys + '' + '}';\nconst user = JSON.stringify({ 지역: c.지역, 날짜: c.날짜시작 + '~' + c.날짜종료, 인원: c.인원, 취향: c.ai_tastes, 예산: c.예산, 자유요청: c.자유요청 });\nreturn Object.entries(themes).map(([id, th]) => ({ json: {\n  course_id: id, system, prompt: user + ' 코스성격: ' + th,\n}}));"
+        },
+        "name": "프롬프트 생성(당일)",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1320,
+          200
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const c = $input.first().json;\nconst nd = c.nights + 1;\nconst themes = { A: '그 지역 대표 명소와 유명 맛집 위주의 정석 코스', B: '현지인이 가는 골목·로컬 맛집과 숨은 장소 위주(A와 다른 곳)', C: '걷기 적고 한적한 장소 위주의 느긋한 코스(A·B와 다른 곳)' };\nconst avoid = c.ai_avoid.length ? ' 다음 음식은 메뉴·장소에 절대 넣지 않는다: ' + c.ai_avoid.join(',') + '.' : '';\nconst likes = (c.식사.좋아하는 || []).length ? ' 식당은 가능하면 ' + c.식사.좋아하는.join(',') + ' 종류.' : '';\nconst kids = (c.인원 && c.인원.아이) || 0;\nconst budget = c.예산 ? ' 1인 총예산은 ' + c.예산 + '원이다. 모든 칸의 cost 합(숙소는 1박 비용×박수 포함)이 예산을 넘지 않게 고른다.' : ' 모든 칸에 cost(1인 예상 비용)를 적는다.';\nconst kid = kids > 0 ? ' 아이 ' + kids + '명 동반: 식당은 아이가 먹을 수 있는 메뉴가 있는 곳만 kid_ok=true로 고르고, 활동도 아이와 함께 가기 적합한 곳으로 한다.' : ' kid_ok는 true로 둔다.';\nconst slow = c.ai_result && c.ai_result.pace === 'slow' ? ' 걷기를 줄이는 느린 일정: walk가 높음인 장소는 넣지 않는다.' : '';\nconst cafe = c.ai_tastes.includes('먹고 마시기') ? ' 오후활동 중 1곳은 카페·찻집·빵집·시장 같은 먹고 마시는 곳(kind=카페)으로 한다.' : '';\nconst stop = '{\"slot\":\"오전활동\",\"kind\":\"활동\",\"n\":\"장소명*\",\"info\":\"어떤 곳인지 25자 이내\",\"why\":\"추천 이유 25자 이내\",\"min\":소요분(숫자),\"cost\":1인예상비용(원,숫자,무료면0),\"walk\":\"낮음|보통|높음\",\"cuisine\":\"식사 칸만 음식 종류(한식·중식·양식·카페 등)\",\"kid_ok\":true,\"menu\":\"\",\"tags\":[\"취향단어\"]}';\nconst keys = Array.from({ length: nd }, (_, i) => '\"' + (i + 1) + '일차\":[' + stop + ',...]').join(',');\nconst rule = nd + '일 여행이므로 정확히 ' + nd + '개의 일차 키(1일차~' + nd + '일차)를 채운다. 각 일차는 정확히 4곳, 순서는 오전활동(kind=활동) → 점심(kind=식사) → 오후활동(kind=활동) → 저녁(kind=식사). 식사 칸은 menu에 대표 메뉴 1개를 적는다. 같은 장소를 다시 넣지 않는다. 장소명은 지도에서 검색 가능한 구체적 상호·지명만 쓰고 \\'강릉한식당\\' 같은 일반명사는 금지한다.' + cafe + likes + budget + kid + slow + ' stay는 숙소 1곳(숙소 조건: ' + ((c.숙소||[]).join(',')||'상관없음') + ').';\nconst system = '너는 여행 코스 추천 에이전트 머뭄이다. 코스 1개만 만든다. ' + rule +\n  ' 장소명 끝에 *를 붙인다. 사용자가 고른 취향에 맞으면 tags에 그 취향 단어를 그대로 적는다. 지역에서 실제로 불가능한 취향(예: 내륙의 바다)은 억지로 반영하지 말고 tags에 넣지 않는다. 영업시간·휴무·가격은 쓰지 않는다.' + avoid +\n  ' JSON만 출력. 형식: {\"name\":\"코스 이름\",' + keys + ',\"stay\":{\"n\":\"숙소명*\",\"type\":\"한옥|호텔|펜션|게스트하우스|기타\",\"cost\":1박1인비용(원),\"info\":\"소개\",\"why\":\"추천 이유\",\"tags\":[]}' + '}';\nconst user = JSON.stringify({ 지역: c.지역, 날짜: c.날짜시작 + '~' + c.날짜종료, 인원: c.인원, 취향: c.ai_tastes, 예산: c.예산, 자유요청: c.자유요청 });\nreturn Object.entries(themes).map(([id, th]) => ({ json: {\n  course_id: id, system, prompt: user + ' 코스성격: ' + th,\n}}));"
+        },
+        "name": "프롬프트 생성(숙박)",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1320,
+          400
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={ \"model\": \"gpt-4.1-mini\", \"response_format\": {\"type\": \"json_object\"}, \"temperature\": 0.8, \"max_completion_tokens\": 3000, \"messages\": [{\"role\": \"system\", \"content\": {{ JSON.stringify($json.system) }}}, {\"role\": \"user\", \"content\": {{ JSON.stringify($json.prompt) }}}] }",
+          "options": {
+            "timeout": 120000
+          },
+          "url": "https://api.openai.com/v1/chat/completions",
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpHeaderAuth"
+        },
+        "name": "AI② 코스 생성(A·B·C)",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          1540,
+          300
+        ],
+        "onError": "continueRegularOutput",
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "vi7RJMteIenYyZdP",
+            "name": "Header Auth account"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "const c = $('조건 확정').first().json;\nconst items = $input.all();\nconst txtOf = j => (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || (j.content && j.content[0] && j.content[0].text) || (j.message && j.message.content) || '';\nconst jp = t => JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));\n\nconst ids = ['A', 'B', 'C'];\nconst asPlace = p => typeof p === 'string' ? { n: p, tags: [] } : p;\nconst toDay = day => (Array.isArray(day) ? day : (day && Array.isArray(day.places) ? day.places : [day])).filter(Boolean).map(asPlace);\nconst courses = items.map((it, i) => {\n  try {\n    let d = null;\n    try { d = jp(txtOf(it.json)); } catch (e) { return { id: ids[i], error: 'JSON 파싱 실패', places: [] }; }\n    const dayKeys = Object.keys(d).filter(k => /일차$/.test(k)).sort((x, y) => parseInt(x) - parseInt(y));\n    const rawDays = dayKeys.length ? dayKeys.map(k => d[k]) : (Array.isArray(d.days) ? d.days : (Array.isArray(d.places) ? [d.places] : []));\n    const days = rawDays.map(toDay);\n    const stay = d.stay ? asPlace(d.stay) : null;\n    const places = days.flat().concat(stay ? [stay] : []);\n    const names = days.flat().map(p => String(p.n || '').replace(/\\*/g, '').trim()).filter(Boolean);\n    const dup = names.find((x, k) => names.indexOf(x) !== k);\n    let err2 = null;\n    if (!places.length) err2 = '장소 없음';\n    else if (days.length !== c.nights + 1) err2 = '일수 불일치(요청 ' + (c.nights + 1) + '일, 응답 ' + days.length + '일)';\n    else if (dup) err2 = '장소 중복(' + dup + ')';\n    else if (days.some(dd => dd.filter(p => p.kind === '식사').length < 2)) err2 = '식사 칸 누락';\n    return { id: ids[i], name: d.name, days, stay, places, error: err2 };\n  } catch (e) { return { id: ids[i], error: '형식 오류: ' + e.message, places: [] }; }\n});\nconst norm = s => String(s).replace(/\\s/g, '');\n// 취향 반영 판정: 코스마다, '활동 칸'(식사 칸 제외)에 그 취향 태그가 하나 이상 있어야 반영\nconst hit = (co, t) => co.days.flat().some(p => p.kind !== '식사' && ((p.tags || []).some(g => norm(g).includes(norm(t)) || norm(t).includes(norm(g))) || (t === '먹고 마시기' && p.kind === '카페')));\nconst unmet = [];\nfor (const co of courses) if (!co.error) for (const t of c.취향) if (!hit(co, t)) unmet.push(co.id + \"안: 취향 '\" + t + \"' 미반영\");\n// 제외 음식이 장소명에 들어 있으면 위반 (태그가 아닌 장소명 문자열 검사)\nfor (const co of courses) for (const a of c.ai_avoid)\n  if (co.places.some(p => [p.n, p.menu, p.cuisine, p.info].join(' ').includes(a))) unmet.push(co.id + \"안에 제외 음식 '\" + a + \"' 포함\");\n// 그 밖의 조건 검증 (모델이 적은 필드를 코드로 확인)\nconst budget = Number(c.예산) || 0;\nconst kids = (c.인원 && c.인원.아이) || 0;\nconst people = ((c.인원 && c.인원.성인) || 0) + kids;\nconst slowReq = c.ai_result && c.ai_result.pace === 'slow';\nconst won = n => Number(n).toLocaleString('ko-KR') + '원';\nif (budget && budget < (c.nights + 1) * 20000) unmet.push('예산 ' + won(budget) + '은 하루 최소 기준(2만 원)보다 낮아요');\nfor (const co of courses) if (!co.error) {\n  const meals = co.days.flat().filter(p => p.kind === '식사');\n  const acts = co.days.flat().filter(p => p.kind !== '식사');\n  const all = co.days.flat().concat(co.stay ? [co.stay] : []);\n  // 비용 하한 보정: 모델이 비현실적으로 낮게 적은 값을 기준표 하한으로 올린다(표시: cost_adj)\n  const FLOOR = { 식사: 7000, 카페: 4000 };\n  let adj = 0;\n  for (const pl of all) {\n    const fl = pl === co.stay ? 30000 : (FLOOR[pl.kind] || 0);\n    if ((Number(pl.cost) || 0) < fl) { pl.cost_orig = Number(pl.cost) || 0; pl.cost = fl; pl.cost_adj = true; adj++; }\n  }\n  co.cost_adjusted = adj;\n  co.total_cost = all.reduce((sum, p) => sum + (Number(p.cost) || 0) * (p === co.stay ? c.nights : 1), 0);\n  if (budget && co.total_cost > budget) unmet.push(co.id + '안: 예산 초과(추정 ' + won(co.total_cost) + ' > ' + won(budget) + ')');\n  for (const l of c.식사.좋아하는) if (!meals.some(m => norm(m.cuisine || '').includes(norm(l)) || norm(m.menu || '').includes(norm(l)))) unmet.push(co.id + \"안: 좋아하는 음식 '\" + l + \"' 미반영\");\n  if (kids > 0) { const bad = meals.find(m => m.kid_ok !== true); if (bad) unmet.push(co.id + \"안: 아이 동반인데 '\" + String(bad.n).replace(/\\*/g, '') + \"'은 아이 이용이 불확실해요\"); }\n  if (slowReq) { const hard = acts.find(p => p.walk === '높음'); if (hard) unmet.push(co.id + \"안: 걷기를 줄여 달라고 했는데 '\" + String(hard.n).replace(/\\*/g, '') + \"'은 걷기 부담이 커요\"); }\n  co.days.forEach((dd, i) => { const m = dd.reduce((sum, p) => sum + (Number(p.min) || 0), 0); if (m > 720) unmet.push(co.id + '안: ' + (i + 1) + '일차 일정이 너무 길어요(' + m + '분)'); });\n  if (c.trip_type === 'stay' && (c.숙소 || []).length && !(co.stay && c.숙소.some(x => norm((co.stay.type || '') + (co.stay.n || '')).includes(norm(x))))) unmet.push(co.id + \"안: 숙소 '\" + c.숙소.join(',') + \"' 미반영\");\n}\nfor (const co of courses) if (co.error) unmet.push(co.id + '안 생성 실패(' + co.error + ')');\nreturn [{ json: {\n  request_id: c.request_id, trip_type: c.trip_type, nights: c.nights, 지역: c.지역, budget, people,\n  ai_used: c.ai_used, ai_summary: (c.ai_result && c.ai_result.summary) || null,\n  courses: courses.map(({ places, ...rest }) => rest),\n  unmet,\n}}];"
+        },
+        "name": "조립·조건반영 판정",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1760,
+          300
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "id": "분기C 전부 반영?",
+                "leftValue": "={{ $json.unmet.length === 0 }}",
+                "rightValue": "",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        },
+        "name": "분기C 전부 반영?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.4,
+        "position": [
+          1980,
+          300
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const r = $input.first().json;\nreturn [{ json: { ...r, status: '전부반영', message: '조건을 모두 반영한 코스 3안이에요.', notice: '장소는 AI가 만든 예시(*)이며 실제 정보와 다를 수 있어요.' } }];"
+        },
+        "name": "결과(전부 반영)",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2200,
+          200
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const r = $input.first().json;\nreturn [{ json: { ...r, status: '일부반영', message: '맞추지 못한 조건이 있어요.', notice: '장소는 AI가 만든 예시(*)이며 실제 정보와 다를 수 있어요.' } }];"
+        },
+        "name": "결과(일부 반영)",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2200,
+          400
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "const r = $input.first().json;\nconst src = $('전처리').first().json.source;\nconst e = s => String(s == null ? '' : s).replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\nconst place = p => '<li><b>' + e(p.slot || '') + '</b> ' + e(p.n) + (p.kind === '식사' ? ' 🍽' : '') + (p.min ? ' <small>약 ' + e(p.min) + '분</small>' : '') + (p.cost ? ' <small>약 ' + Number(p.cost).toLocaleString('ko-KR') + '원' + (p.cost_adj ? '(보정)' : '') + '</small>' : '')\n  + (p.info ? '<br><span>' + e(p.info) + '</span>' : '') + (p.menu ? '<br><span>대표 메뉴: ' + e(p.menu) + '</span>' : '')\n  + (p.why ? '<br><span class=\"why\">추천 이유: ' + e(p.why) + '</span>' : '')\n  + (p.tags && p.tags.length ? ' <small>' + p.tags.map(t => '#' + e(t)).join(' ') + '</small>' : '')\n  + '<br><small class=\"chk\">영업시간·휴무: 확인 필요</small></li>';\nconst card = c => {\n  if (c.error) return '<section><h3>' + e(c.id) + '안</h3><p class=\"warn\">생성 실패: ' + e(c.error) + '</p></section>';\n  const days = (c.days || []).map((d, i) => '<h4>' + (i + 1) + '일차</h4><ul>' + (d.places || d).map(place).join('') + '</ul>').join('');\n  const stay = c.stay && c.stay.n ? '<p class=\"stay\">숙소: ' + e(c.stay.n) + (c.stay.info ? ' — ' + e(c.stay.info) : '') + '</p>' : '';\n  return '<section><h3>' + e(c.id) + '안 · ' + e(c.name) + '</h3>' + days + stay + (c.total_cost ? '<p class=\"note\">1인 예상 합계(추정): ' + Number(c.total_cost).toLocaleString('ko-KR') + '원' + (r.budget ? ' / 예산 ' + Number(r.budget).toLocaleString('ko-KR') + '원' : '') + '</p>' : '') + '</section>';\n};\nconst unmet = (r.unmet || []).length ? '<div class=\"warn\"><b>맞추지 못한 조건</b><ul>' + r.unmet.map(u => '<li>' + e(u) + '</li>').join('') + '</ul></div>' : '';\nconst html = '<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>머뭄 코스 추천</title><style>'\n + 'body{font-family:-apple-system,\"Apple SD Gothic Neo\",sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#222;background:#faf8f5}'\n + 'h1{font-size:22px}section{background:#fff;border-radius:12px;padding:12px 18px;margin:12px 0;box-shadow:0 1px 3px #0002}'\n + 'h3{margin:6px 0}h4{margin:10px 0 2px;color:#666}ul{margin:4px 0}small{color:#888}.stay{color:#7a5a2c}'\n + 'li{margin:8px 0}.why{color:#2c6e49}.chk{color:#b35900}.ok{color:#1a7f37}.part{color:#b35900}.warn{background:#fff3e0;border-radius:8px;padding:8px 12px}.note{color:#777;font-size:13px}'\n + '</style></head><body><h1>머뭄 코스 추천 · ' + e(r['지역']) + ' ' + (r.trip_type === 'day' ? '당일' : (r.nights + '박 ' + (r.nights + 1) + '일')) + '</h1>'\n + '<p class=\"' + (r.status === '전부반영' ? 'ok' : 'part') + '\"><b>' + e(r.status) + '</b> · ' + e(r.message) + '</p>'\n + (r.ai_used ? '<p class=\"note\">AI가 읽은 요청: ' + e(r.ai_summary) + '</p>' : '') + (r.people >= 6 ? '<p class=\"note\">' + r.people + '명 단체예요. 식당은 미리 예약하는 것을 권해요.</p>' : '')\n + unmet + (r.courses || []).map(card).join('') + '<p class=\"note\">' + e(r.notice) + '</p></body></html>';\nreturn [{ json: src === 'form'\n  ? { body: html, ctype: 'text/html; charset=utf-8' }\n  : { body: JSON.stringify(r), ctype: 'application/json; charset=utf-8' } }];"
+        },
+        "name": "화면 구성",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2420,
+          300
+        ]
+      },
+      {
+        "parameters": {
+          "respondWith": "text",
+          "responseBody": "={{ $json.body }}",
+          "options": {
+            "responseHeaders": {
+              "entries": [
+                {
+                  "name": "Content-Type",
+                  "value": "={{ $json.ctype }}"
+                }
+              ]
+            }
+          }
+        },
+        "name": "응답",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          2640,
+          300
+        ]
+      }
+    ],
+    "connections": {
+      "웹훅(요청 접수)": {
+        "main": [
+          [
+            {
+              "node": "전처리",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "폼(요청 입력)": {
+        "main": [
+          [
+            {
+              "node": "폼 입력 정리",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "폼 입력 정리": {
+        "main": [
+          [
+            {
+              "node": "전처리",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "전처리": {
+        "main": [
+          [
+            {
+              "node": "분기A 자유요청 있음?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "분기A 자유요청 있음?": {
+        "main": [
+          [
+            {
+              "node": "AI① 요청문 해석",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "조건 확정",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "AI① 요청문 해석": {
+        "main": [
+          [
+            {
+              "node": "조건 확정",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "조건 확정": {
+        "main": [
+          [
+            {
+              "node": "분기B 당일?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "분기B 당일?": {
+        "main": [
+          [
+            {
+              "node": "프롬프트 생성(당일)",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "프롬프트 생성(숙박)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "프롬프트 생성(당일)": {
+        "main": [
+          [
+            {
+              "node": "AI② 코스 생성(A·B·C)",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "프롬프트 생성(숙박)": {
+        "main": [
+          [
+            {
+              "node": "AI② 코스 생성(A·B·C)",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "AI② 코스 생성(A·B·C)": {
+        "main": [
+          [
+            {
+              "node": "조립·조건반영 판정",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "조립·조건반영 판정": {
+        "main": [
+          [
+            {
+              "node": "분기C 전부 반영?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "분기C 전부 반영?": {
+        "main": [
+          [
+            {
+              "node": "결과(전부 반영)",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "결과(일부 반영)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "결과(전부 반영)": {
+        "main": [
+          [
+            {
+              "node": "화면 구성",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "결과(일부 반영)": {
+        "main": [
+          [
+            {
+              "node": "화면 구성",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "화면 구성": {
+        "main": [
+          [
+            {
+              "node": "응답",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1"
+    },
+    "pinData": {},
+    "active": false
+  }
+]
